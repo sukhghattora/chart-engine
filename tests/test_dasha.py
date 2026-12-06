@@ -69,3 +69,28 @@ def test_first_mahadasha_true_start_precedes_birth_when_balance_partial():
     # Half-elapsed Ketu: true MD start is 3.5 years before birth.
     tree = vimshottari_tree(NAKSHATRA_ARC / 2, BIRTH)
     assert tree[0].start < BIRTH
+
+
+def _walk(nodes):
+    for n in nodes:
+        yield n
+        yield from _walk(n.children)
+
+
+def test_boundaries_do_not_depend_on_birth_timezone_dst():
+    # Same birth instant given in a DST zone vs UTC must give the same boundary
+    # instants. Wall-clock arithmetic in the local zone used to shift every
+    # boundary that fell on the other side of a DST change by one hour.
+    from zoneinfo import ZoneInfo
+    local_birth = datetime(1985, 3, 21, 6, 30, tzinfo=ZoneInfo("America/Winnipeg"))
+    utc_birth = local_birth.astimezone(timezone.utc)
+    moon = 163.0
+    local_tree = list(_walk(vimshottari_tree(moon, local_birth)))
+    utc_tree = list(_walk(vimshottari_tree(moon, utc_birth)))
+    for a, b in zip(local_tree, utc_tree):
+        assert a.start == b.start and a.end == b.end
+        assert a.start.tzinfo is local_birth.tzinfo  # still shown in the birth zone
+    # Each mahadasha spans exactly its length in elapsed time, across DST changes.
+    for md in vimshottari_tree(moon, local_birth):
+        elapsed = md.end.astimezone(timezone.utc) - md.start.astimezone(timezone.utc)
+        assert abs(elapsed.total_seconds() / 86400 / 365.25 - VIMSOTTARI_YEARS[md.lord]) < 1e-9
